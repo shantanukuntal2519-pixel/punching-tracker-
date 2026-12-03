@@ -74,6 +74,10 @@
       font-size: 14px;
       font-weight: bold;
     }
+    .emp-preview.not-found {
+      background: #fef2f2;
+      color: #b91c1c;
+    }
     .btn-row {
       display: flex;
       gap: 12px;
@@ -119,13 +123,14 @@
     <input
       type="text"
       id="punchEmpId"
-      list="punchEmpList"
-      placeholder="Jaise N350012 ya barcode scan karein"
+      placeholder="Employee code likhein ya scan karein"
       autocomplete="off"
+      autocorrect="off"
+      autocapitalize="characters"
+      spellcheck="false"
       autofocus
       required
     />
-    <datalist id="punchEmpList"></datalist>
 
     <div id="empPreview" class="emp-preview">Employee: -- | Department: --</div>
 
@@ -156,21 +161,35 @@
     const empPreviewBox = document.getElementById("empPreview");
     const punchStatus = document.getElementById("punchStatus");
 
+    function rebuildDepartmentOptions() {
+      const currentVal = punchDeptSelect.value;
+      const baseDepts = ["HITACHI", "LINO", "SUPRIM", "KNYA", "SLEEPI"];
+      const sheetDepts = employeesList
+        .map(e => (e.department || "").trim())
+        .filter(Boolean);
+      const allDepts = Array.from(new Set([...baseDepts, ...sheetDepts]));
+
+      punchDeptSelect.innerHTML = '<option value="">-- Select Department --</option>';
+      allDepts.forEach(dept => {
+        const opt = document.createElement("option");
+        opt.value = dept;
+        opt.textContent = dept;
+        punchDeptSelect.appendChild(opt);
+      });
+
+      if (currentVal && allDepts.includes(currentVal)) {
+        punchDeptSelect.value = currentVal;
+      }
+    }
+
     async function loadEmployees() {
-      if (!PUNCH_SCRIPT_URL || PUNCH_SCRIPT_URL.includes("PASTE_YOUR")) return;
       try {
-        const res = await fetch(`${PUNCH_SCRIPT_URL}?action=getEmployees`);
+        const res = await fetch(`${PUNCH_SCRIPT_URL}?action=getEmployees&_=${Date.now()}`);
         const data = await res.json();
         if (data.ok && Array.isArray(data.employees)) {
           employeesList = data.employees;
-          const dl = document.getElementById("punchEmpList");
-          dl.innerHTML = "";
-          employeesList.forEach(emp => {
-            const opt = document.createElement("option");
-            opt.value = emp.empId;
-            opt.label = `${emp.name} (${emp.department})`;
-            dl.appendChild(opt);
-          });
+          rebuildDepartmentOptions();
+          syncEmployeeDetails();
         }
       } catch (err) {
         console.log("Employees load error:", err);
@@ -179,9 +198,16 @@
 
     function syncEmployeeDetails() {
       const code = punchEmpInput.value.trim().toLowerCase();
-      const match = employeesList.find(e => e.empId.toLowerCase() === code);
+      if (!code) {
+        empPreviewBox.classList.remove("not-found");
+        empPreviewBox.textContent = "Employee: -- | Department: --";
+        return;
+      }
+
+      const match = employeesList.find(e => String(e.empId || "").trim().toLowerCase() === code);
       if (match) {
-        empPreviewBox.textContent = `Employee: ${match.name} | Department: ${match.department || "--"}`;
+        empPreviewBox.classList.remove("not-found");
+        empPreviewBox.textContent = `Employee: ${match.name || "--"} | Department: ${match.department || "--"}`;
         if (match.department) {
           const exists = Array.from(punchDeptSelect.options).some(o => o.value === match.department);
           if (!exists) {
@@ -193,13 +219,14 @@
           punchDeptSelect.value = match.department;
         }
       } else {
-        empPreviewBox.textContent = `Employee: -- | Department: ${punchDeptSelect.value || "--"}`;
+        empPreviewBox.classList.add("not-found");
+        empPreviewBox.textContent = "Employee sheet mein nahi mila (Employees tab check karein)";
       }
     }
 
     punchEmpInput.addEventListener("input", syncEmployeeDetails);
     punchEmpInput.addEventListener("change", syncEmployeeDetails);
-    punchDeptSelect.addEventListener("change", syncEmployeeDetails);
+    punchEmpInput.addEventListener("focus", loadEmployees);
 
     punchEmpInput.addEventListener("keydown", function (e) {
       if (e.key === "Enter") {
@@ -237,7 +264,9 @@
         punchStatus.style.color = "#15803d";
         punchStatus.textContent = `Punch ${type} record ho gaya (${empId}).`;
         punchEmpInput.value = "";
-        empPreviewBox.textContent = `Employee: -- | Department: ${punchDeptSelect.value || "--"}`;
+        punchDeptSelect.value = "";
+        empPreviewBox.classList.remove("not-found");
+        empPreviewBox.textContent = "Employee: -- | Department: --";
         punchEmpInput.focus();
       } catch (err) {
         punchStatus.style.color = "#b91c1c";
