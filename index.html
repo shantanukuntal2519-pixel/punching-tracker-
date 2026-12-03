@@ -1,1 +1,254 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GGNFC16 Punching Tracker</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      font-family: Arial, sans-serif;
+      background: linear-gradient(135deg, #e0f2fe 0%, #f0fdf4 100%);
+      margin: 0;
+      padding: 20px;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .card {
+      width: 100%;
+      max-width: 480px;
+      background: #ffffff;
+      padding: 24px;
+      border-radius: 16px;
+      box-shadow: 0 10px 26px rgba(15, 23, 42, 0.12);
+      border-top: 7px solid #0284c7;
+    }
+    .title-bar {
+      padding: 14px 16px;
+      background: linear-gradient(90deg, #0284c7, #0d9488);
+      border-radius: 10px;
+      color: #ffffff;
+      margin-bottom: 18px;
+    }
+    h2 {
+      margin: 0;
+      font-size: 22px;
+    }
+    .sub-tag {
+      margin-top: 4px;
+      font-size: 13px;
+      color: #e0f2fe;
+    }
+    label {
+      display: block;
+      margin-top: 14px;
+      margin-bottom: 6px;
+      font-weight: bold;
+      font-size: 15px;
+      color: #0f172a;
+    }
+    input, select {
+      width: 100%;
+      padding: 13px 14px;
+      font-size: 16px;
+      border-radius: 10px;
+      border: 2px solid #cbd5e1;
+      background: #f8fafc;
+      color: #0f172a;
+    }
+    input:focus, select:focus {
+      outline: none;
+      border-color: #0284c7;
+      background: #ffffff;
+    }
+    .emp-preview {
+      margin-top: 10px;
+      padding: 10px 12px;
+      border-radius: 8px;
+      background: #f0f9ff;
+      color: #0369a1;
+      font-size: 14px;
+      font-weight: bold;
+    }
+    .btn-row {
+      display: flex;
+      gap: 12px;
+      margin-top: 22px;
+    }
+    .btn-in, .btn-out {
+      flex: 1;
+      padding: 15px;
+      font-size: 17px;
+      font-weight: bold;
+      color: #ffffff;
+      border: none;
+      border-radius: 10px;
+      cursor: pointer;
+    }
+    .btn-in {
+      background: linear-gradient(90deg, #16a34a, #15803d);
+    }
+    .btn-out {
+      background: linear-gradient(90deg, #dc2626, #b91c1c);
+    }
+    .btn-in:disabled, .btn-out:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
+    }
+    #punchStatus {
+      margin-top: 16px;
+      font-weight: bold;
+      font-size: 15px;
+      text-align: center;
+      min-height: 22px;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="title-bar">
+      <h2>GGNFC16 Punching</h2>
+      <div class="sub-tag">Daily Punch In &amp; Out Entry</div>
+    </div>
 
+    <label for="punchEmpId">Emp ID (Type ya Scan karein)</label>
+    <input
+      type="text"
+      id="punchEmpId"
+      list="punchEmpList"
+      placeholder="Jaise N350012 ya barcode scan karein"
+      autocomplete="off"
+      autofocus
+      required
+    />
+    <datalist id="punchEmpList"></datalist>
+
+    <div id="empPreview" class="emp-preview">Employee: -- | Department: --</div>
+
+    <label for="punchDept">Department</label>
+    <select id="punchDept">
+      <option value="">-- Select Department --</option>
+      <option value="HITACHI">HITACHI</option>
+      <option value="LINO">LINO</option>
+      <option value="SUPRIM">SUPRIM</option>
+      <option value="KNYA">KNYA</option>
+      <option value="SLEEPI">SLEEPI</option>
+    </select>
+
+    <div class="btn-row">
+      <button type="button" id="punchInBtn" class="btn-in" onclick="submitPunch('IN')">Punch IN</button>
+      <button type="button" id="punchOutBtn" class="btn-out" onclick="submitPunch('OUT')">Punch OUT</button>
+    </div>
+
+    <p id="punchStatus"></p>
+  </div>
+
+  <script>
+    const PUNCH_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwQtiZn0MuKrork-x3zobSuqV7ajaZ2ur84R1GDiEvuAz35f_5bEYT-0qnsJOhDWJwt0A/exec";
+
+    let employeesList = [];
+    const punchEmpInput = document.getElementById("punchEmpId");
+    const punchDeptSelect = document.getElementById("punchDept");
+    const empPreviewBox = document.getElementById("empPreview");
+    const punchStatus = document.getElementById("punchStatus");
+
+    async function loadEmployees() {
+      if (!PUNCH_SCRIPT_URL || PUNCH_SCRIPT_URL.includes("PASTE_YOUR")) return;
+      try {
+        const res = await fetch(`${PUNCH_SCRIPT_URL}?action=getEmployees`);
+        const data = await res.json();
+        if (data.ok && Array.isArray(data.employees)) {
+          employeesList = data.employees;
+          const dl = document.getElementById("punchEmpList");
+          dl.innerHTML = "";
+          employeesList.forEach(emp => {
+            const opt = document.createElement("option");
+            opt.value = emp.empId;
+            opt.label = `${emp.name} (${emp.department})`;
+            dl.appendChild(opt);
+          });
+        }
+      } catch (err) {
+        console.log("Employees load error:", err);
+      }
+    }
+
+    function syncEmployeeDetails() {
+      const code = punchEmpInput.value.trim().toLowerCase();
+      const match = employeesList.find(e => e.empId.toLowerCase() === code);
+      if (match) {
+        empPreviewBox.textContent = `Employee: ${match.name} | Department: ${match.department || "--"}`;
+        if (match.department) {
+          const exists = Array.from(punchDeptSelect.options).some(o => o.value === match.department);
+          if (!exists) {
+            const opt = document.createElement("option");
+            opt.value = match.department;
+            opt.textContent = match.department;
+            punchDeptSelect.appendChild(opt);
+          }
+          punchDeptSelect.value = match.department;
+        }
+      } else {
+        empPreviewBox.textContent = `Employee: -- | Department: ${punchDeptSelect.value || "--"}`;
+      }
+    }
+
+    punchEmpInput.addEventListener("input", syncEmployeeDetails);
+    punchEmpInput.addEventListener("change", syncEmployeeDetails);
+    punchDeptSelect.addEventListener("change", syncEmployeeDetails);
+
+    punchEmpInput.addEventListener("keydown", function (e) {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        syncEmployeeDetails();
+      }
+    });
+
+    async function submitPunch(type) {
+      const empId = punchEmpInput.value.trim();
+      const department = punchDeptSelect.value.trim();
+      const inBtn = document.getElementById("punchInBtn");
+      const outBtn = document.getElementById("punchOutBtn");
+
+      if (!empId) {
+        punchStatus.style.color = "#b91c1c";
+        punchStatus.textContent = "Pehle Emp ID daalein ya scan karein.";
+        punchEmpInput.focus();
+        return;
+      }
+
+      inBtn.disabled = true;
+      outBtn.disabled = true;
+      punchStatus.style.color = "#0284c7";
+      punchStatus.textContent = `Punch ${type} bheja ja raha hai...`;
+
+      try {
+        await fetch(PUNCH_SCRIPT_URL, {
+          method: "POST",
+          mode: "no-cors",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify({ type, empId, department })
+        });
+
+        punchStatus.style.color = "#15803d";
+        punchStatus.textContent = `Punch ${type} record ho gaya (${empId}).`;
+        punchEmpInput.value = "";
+        empPreviewBox.textContent = `Employee: -- | Department: ${punchDeptSelect.value || "--"}`;
+        punchEmpInput.focus();
+      } catch (err) {
+        punchStatus.style.color = "#b91c1c";
+        punchStatus.textContent = "Save karte waqt dikkat aayi. Dobara try karein.";
+      } finally {
+        inBtn.disabled = false;
+        outBtn.disabled = false;
+      }
+    }
+
+    loadEmployees();
+  </script>
+</body>
+</html>
